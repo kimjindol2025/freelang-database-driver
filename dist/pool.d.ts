@@ -1,38 +1,36 @@
-/**
- * @freelang/database-driver - SQLite Connection Pool
- * Lightweight connection pooling (KimDB pattern)
- */
 import Database from 'better-sqlite3';
-import { SQLiteOptions } from './types';
+import { TransactionCallback } from './types';
 /**
  * SQLite Connection Pool
- * Manages multiple SQLite connections with acquire/release pattern
+ * Manages multiple database connections with acquire/release pattern
+ * Inspired by KimDB pattern
  */
 export declare class SQLitePool {
     private dbPath;
     private maxConnections;
     private availableConnections;
     private activeConnections;
-    private options;
-    constructor(dbPath: string, maxConnections?: number, options?: Partial<SQLiteOptions>);
+    private waitQueue;
+    private isClosed;
+    constructor(dbPath: string, maxConnections?: number);
     /**
-     * Create and configure a new SQLite connection
+     * Apply performance optimizations
      */
-    private createConnection;
+    private applyOptimizations;
     /**
      * Acquire a connection from the pool
      */
-    acquire(): Promise<Database.Database>;
+    acquire(): Database.Database;
     /**
      * Release a connection back to the pool
      */
     release(db: Database.Database): void;
     /**
-     * Run a transaction using a pooled connection
+     * Execute a transaction
      */
-    transaction<T>(fn: (db: Database.Database) => T): Promise<T>;
+    transaction<T>(callback: TransactionCallback<T>): T;
     /**
-     * Close all connections in the pool
+     * Close all connections
      */
     close(): void;
     /**
@@ -41,7 +39,6 @@ export declare class SQLitePool {
     stats(): {
         available: number;
         active: number;
-        total: number;
         max: number;
     };
 }

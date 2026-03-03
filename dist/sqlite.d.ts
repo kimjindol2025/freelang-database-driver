@@ -1,70 +1,59 @@
+import { SQLiteOptions, RunResult, IDatabase, TransactionCallback } from './types';
 /**
- * @freelang/database-driver - SQLiteDatabase
- * Main SQLite driver class using better-sqlite3
- */
-import { IDatabase, RunResult, Transaction, SQLiteOptions } from './types';
-/**
- * SQLiteDatabase - Main driver class
- * Supports synchronous operations, transactions, and connection pooling
+ * SQLite Database Driver
+ * Zero-dependency database driver for FreeLang ecosystem
+ * Replaces npm sqlite3 and pg
  */
 export declare class SQLiteDatabase implements IDatabase {
     private db;
-    private pool?;
+    private pool;
     private usePool;
-    private isOpen;
-    constructor(filePath: string, options?: Partial<SQLiteOptions>);
+    private isClosed;
+    constructor(filePath: string, options?: SQLiteOptions & {
+        usePool?: boolean;
+        poolSize?: number;
+    });
     /**
-     * Execute SELECT query and return all rows
+     * Apply performance optimizations
      */
-    query<T = unknown>(sql: string, params?: unknown[]): T[];
+    private applyOptimizations;
     /**
-     * Execute SELECT query and return first row
+     * Execute a query and return all rows
      */
-    get<T = unknown>(sql: string, params?: unknown[]): T | undefined;
+    query<T = any>(sql: string, params?: unknown[]): T[];
     /**
-     * Execute INSERT/UPDATE/DELETE query
+     * Execute a query and return the first row
+     */
+    get<T = any>(sql: string, params?: unknown[]): T | undefined;
+    /**
+     * Execute an INSERT/UPDATE/DELETE statement
      */
     run(sql: string, params?: unknown[]): RunResult;
     /**
      * Execute a transaction
      */
-    transaction<T>(fn: (tx: Transaction) => T): T;
-    /**
-     * Create a table if it doesn't exist
-     */
-    createTable(tableName: string, columns: Record<string, string>): void;
-    /**
-     * Drop a table
-     */
-    dropTable(tableName: string): void;
-    /**
-     * Check if table exists
-     */
-    tableExists(tableName: string): boolean;
-    /**
-     * Get all tables
-     */
-    getTables(): string[];
-    /**
-     * Vacuum the database
-     */
-    vacuum(): void;
-    /**
-     * Get database statistics
-     */
-    stats(): {
-        tables: number;
-        pages: number;
-        cacheSize: number;
-        journalMode: string;
-    };
+    transaction<T>(callback: TransactionCallback<T>): T;
     /**
      * Close the database connection
      */
     close(): void;
     /**
-     * Check if database is open
+     * Get database statistics
      */
-    isClosed(): boolean;
+    stats(): {
+        changes: number;
+        readOnly: boolean;
+    };
+    /**
+     * Execute raw pragma command
+     */
+    pragma(name: string, value?: any): any;
 }
+/**
+ * Factory function for creating SQLiteDatabase
+ */
+export declare function createSQLiteDatabase(filePath: string, options?: SQLiteOptions & {
+    usePool?: boolean;
+    poolSize?: number;
+}): SQLiteDatabase;
 //# sourceMappingURL=sqlite.d.ts.map

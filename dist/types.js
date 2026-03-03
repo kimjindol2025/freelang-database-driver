@@ -1,7 +1,6 @@
 "use strict";
 /**
- * @freelang/database-driver - Common Types
- * SQL operators and response interfaces
+ * Common types and interfaces for database driver
  */
 Object.defineProperty(exports, "__esModule", { value: true });
 //# sourceMappingURL=types.js.map

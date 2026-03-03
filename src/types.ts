@@ -1,59 +1,22 @@
 /**
- * @freelang/database-driver - Common Types
- * SQL operators and response interfaces
+ * Common types and interfaces for database driver
  */
 
 /**
- * SQL comparison operators
+ * SQL operators for WHERE clause
  */
-export type SQLOperator =
-  | '='
-  | '!='
-  | '>'
-  | '<'
-  | '>='
-  | '<='
-  | 'LIKE'
-  | 'IN'
-  | 'NOT IN'
-  | 'BETWEEN'
-  | 'IS NULL'
-  | 'IS NOT NULL';
-
-/**
- * SQL condition for WHERE clause
- */
-export interface SQLCondition {
-  field: string;
-  operator: SQLOperator;
-  value?: unknown;
-  values?: unknown[]; // For IN, NOT IN, BETWEEN
-}
+export type SQLOperator = '=' | '!=' | '>' | '<' | '>=' | '<=' | 'LIKE' | 'IN' | 'NOT IN' | 'BETWEEN';
 
 /**
  * Database configuration
  */
 export interface DBConfig {
-  // Common
-  database?: string;
-
-  // SQLite specific
-  filePath?: string;
-  memory?: boolean; // In-memory database
-  readonly?: boolean;
-  timeout?: number; // milliseconds
-
-  // PostgreSQL specific (for future)
   host?: string;
   port?: number;
   user?: string;
   password?: string;
-  ssl?: boolean;
-
-  // Connection pool options
-  maxConnections?: number;
-  minConnections?: number;
-  idleTimeout?: number;
+  database?: string;
+  filename?: string; // For SQLite
 }
 
 /**
@@ -61,20 +24,13 @@ export interface DBConfig {
  */
 export interface SQLiteOptions {
   readonly?: boolean;
-  filePath: string;
-  timeout?: number; // busy_timeout in ms
-  memory?: boolean; // Use in-memory database
-
-  // Performance tuning (KimDB patterns)
-  cacheSize?: number; // Default: 10000 (10MB)
-  mmapSize?: number; // Default: 268435456 (256MB)
-  synchronous?: 'OFF' | 'NORMAL' | 'FULL'; // Default: NORMAL
-  journalMode?: 'WAL' | 'TRUNCATE' | 'DELETE'; // Default: WAL
-  busyTimeout?: number; // Default: 5000ms
+  fileMustExist?: boolean;
+  timeout?: number;
+  verbose?: boolean;
 }
 
 /**
- * Query result from INSERT/UPDATE/DELETE
+ * Result of INSERT/UPDATE/DELETE operation
  */
 export interface RunResult {
   changes: number;
@@ -82,51 +38,43 @@ export interface RunResult {
 }
 
 /**
- * Query response wrapper
+ * SQL condition for WHERE clause
  */
-export interface QueryResponse<T = unknown> {
-  success: boolean;
-  data?: T;
-  error?: string;
-  rowCount?: number;
+export interface SQLCondition {
+  field: string;
+  operator: SQLOperator;
+  value: unknown;
 }
 
 /**
- * Transaction context
+ * Query result metadata
+ */
+export interface QueryResult<T = any> {
+  rows: T[];
+  rowCount: number;
+}
+
+/**
+ * Transaction callback type
+ */
+export type TransactionCallback<T> = (tx: Transaction) => T;
+
+/**
+ * Transaction interface
  */
 export interface Transaction {
-  query<T = unknown>(sql: string, params?: unknown[]): T[];
-  get<T = unknown>(sql: string, params?: unknown[]): T | undefined;
+  query<T>(sql: string, params?: unknown[]): T[];
+  get<T>(sql: string, params?: unknown[]): T | undefined;
   run(sql: string, params?: unknown[]): RunResult;
 }
 
 /**
- * Synchronous Database driver interface (SQLite)
+ * Base database driver interface
  */
 export interface IDatabase {
-  query<T = unknown>(sql: string, params?: unknown[]): T[];
-  get<T = unknown>(sql: string, params?: unknown[]): T | undefined;
+  query<T = any>(sql: string, params?: unknown[]): T[];
+  get<T = any>(sql: string, params?: unknown[]): T | undefined;
   run(sql: string, params?: unknown[]): RunResult;
-  transaction<T>(fn: (tx: Transaction) => T): T;
+  transaction<T>(callback: TransactionCallback<T>): T;
   close(): void;
-}
-
-/**
- * Asynchronous Database driver interface (PostgreSQL)
- */
-export interface IDatabaseAsync {
-  query<T = unknown>(sql: string, params?: unknown[]): Promise<T[]>;
-  get<T = unknown>(sql: string, params?: unknown[]): Promise<T | undefined>;
-  run(sql: string, params?: unknown[]): Promise<RunResult>;
-  transaction<T>(fn: (tx: TransactionAsync) => Promise<T>): Promise<T>;
-  close(): Promise<void>;
-}
-
-/**
- * Async Transaction context
- */
-export interface TransactionAsync {
-  query<T = unknown>(sql: string, params?: unknown[]): Promise<T[]>;
-  get<T = unknown>(sql: string, params?: unknown[]): Promise<T | undefined>;
-  run(sql: string, params?: unknown[]): Promise<RunResult>;
 }

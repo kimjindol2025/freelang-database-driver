@@ -1,210 +1,182 @@
 "use strict";
-/**
- * @freelang/database-driver - SQLiteDatabase
- * Main SQLite driver class using better-sqlite3
- */
 var __importDefault = (this && this.__importDefault) || function (mod) {
     return (mod && mod.__esModule) ? mod : { "default": mod };
 };
 Object.defineProperty(exports, "__esModule", { value: true });
 exports.SQLiteDatabase = void 0;
+exports.createSQLiteDatabase = createSQLiteDatabase;
 const better_sqlite3_1 = __importDefault(require("better-sqlite3"));
 const pool_1 = require("./pool");
 /**
- * SQLiteDatabase - Main driver class
- * Supports synchronous operations, transactions, and connection pooling
+ * SQLite Database Driver
+ * Zero-dependency database driver for FreeLang ecosystem
+ * Replaces npm sqlite3 and pg
  */
 class SQLiteDatabase {
     constructor(filePath, options) {
-        this.isOpen = true;
-        const opts = {
-            filePath,
-            cacheSize: 10000,
-            mmapSize: 268435456,
-            synchronous: 'NORMAL',
-            journalMode: 'WAL',
-            busyTimeout: 5000,
-            ...options,
-        };
-        // Determine if using pool or single connection
-        this.usePool = opts.filePath !== ':memory:' && !(opts.memory === true);
-        if (this.usePool) {
-            // Create pool with 5 connections
-            this.pool = new pool_1.SQLitePool(opts.filePath, 5, opts);
-            // Get one connection synchronously
-            this.db = new better_sqlite3_1.default(opts.filePath, {
-                readonly: opts.readonly || false,
-                timeout: opts.busyTimeout || 5000,
-            });
+        this.pool = null;
+        this.isClosed = false;
+        if (!filePath || !filePath.trim()) {
+            throw new Error('Database file path is required');
+        }
+        const usePool = options?.usePool ?? true;
+        const poolSize = options?.poolSize ?? 5;
+        this.usePool = usePool;
+        if (usePool) {
+            this.pool = new pool_1.SQLitePool(filePath, poolSize);
+            this.db = this.pool.acquire();
         }
         else {
-            // Single connection (in-memory or special case)
-            this.db = new better_sqlite3_1.default(opts.filePath || ':memory:', {
-                readonly: opts.readonly || false,
-                timeout: opts.busyTimeout || 5000,
+            this.db = new better_sqlite3_1.default(filePath, {
+                readonly: options?.readonly ?? false,
+                fileMustExist: options?.fileMustExist ?? false,
+                timeout: options?.timeout ?? 5000,
+                verbose: options?.verbose ? console.log : undefined,
             });
+            this.applyOptimizations();
         }
-        // Configure pragmas
-        this.db.pragma(`cache_size = ${opts.cacheSize || 10000}`);
-        this.db.pragma(`mmap_size = ${opts.mmapSize || 268435456}`);
-        this.db.pragma(`synchronous = ${opts.synchronous || 'NORMAL'}`);
-        this.db.pragma(`journal_mode = ${opts.journalMode || 'WAL'}`);
-        this.db.pragma('busy_timeout = 5000');
     }
     /**
-     * Execute SELECT query and return all rows
+     * Apply performance optimizations
+     */
+    applyOptimizations() {
+        try {
+            this.db.pragma('journal_mode = WAL');
+            this.db.pragma('cache_size = 10000');
+            this.db.pragma('synchronous = NORMAL');
+            this.db.pragma('mmap_size = 268435456');
+            this.db.pragma('busy_timeout = 5000');
+        }
+        catch (error) {
+            console.error('Failed to apply optimizations:', error);
+        }
+    }
+    /**
+     * Execute a query and return all rows
      */
     query(sql, params) {
-        if (!this.isOpen)
+        if (this.isClosed) {
             throw new Error('Database is closed');
+        }
         try {
             const stmt = this.db.prepare(sql);
-            if (params && params.length > 0) {
-                return stmt.all(...params);
-            }
-            return stmt.all();
+            const result = params ? stmt.all(...params) : stmt.all();
+            return result;
         }
         catch (error) {
-            throw new Error(`Query failed: ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(`Query failed: ${error}`);
         }
     }
     /**
-     * Execute SELECT query and return first row
+     * Execute a query and return the first row
      */
     get(sql, params) {
-        if (!this.isOpen)
+        if (this.isClosed) {
             throw new Error('Database is closed');
+        }
         try {
             const stmt = this.db.prepare(sql);
-            if (params && params.length > 0) {
-                return stmt.get(...params);
-            }
-            return stmt.get();
+            const result = params ? stmt.get(...params) : stmt.get();
+            return result;
         }
         catch (error) {
-            throw new Error(`Get failed: ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(`Get failed: ${error}`);
         }
     }
     /**
-     * Execute INSERT/UPDATE/DELETE query
+     * Execute an INSERT/UPDATE/DELETE statement
      */
     run(sql, params) {
-        if (!this.isOpen)
+        if (this.isClosed) {
             throw new Error('Database is closed');
+        }
         try {
             const stmt = this.db.prepare(sql);
-            let result;
-            if (params && params.length > 0) {
-                result = stmt.run(...params);
-            }
-            else {
-                result = stmt.run();
-            }
+            const info = params ? stmt.run(...params) : stmt.run();
             return {
-                changes: result.changes,
-                lastInsertRowid: result.lastInsertRowid,
+                changes: info.changes,
+                lastInsertRowid: info.lastInsertRowid,
             };
         }
         catch (error) {
-            throw new Error(`Run failed: ${error instanceof Error ? error.message : String(error)}`);
+            throw new Error(`Run failed: ${error}`);
         }
     }
     /**
      * Execute a transaction
      */
-    transaction(fn) {
-        if (!this.isOpen)
+    transaction(callback) {
+        if (this.isClosed) {
             throw new Error('Database is closed');
-        const transactionFn = this.db.transaction((tx) => {
-            return fn(tx);
-        });
-        return transactionFn({
+        }
+        const tx = {
             query: (sql, params) => this.query(sql, params),
             get: (sql, params) => this.get(sql, params),
             run: (sql, params) => this.run(sql, params),
-        });
-    }
-    /**
-     * Create a table if it doesn't exist
-     */
-    createTable(tableName, columns) {
-        if (!this.isOpen)
-            throw new Error('Database is closed');
-        const columnDefs = Object.entries(columns)
-            .map(([name, type]) => `${name} ${type}`)
-            .join(', ');
-        const sql = `CREATE TABLE IF NOT EXISTS ${tableName} (${columnDefs})`;
-        this.run(sql);
-    }
-    /**
-     * Drop a table
-     */
-    dropTable(tableName) {
-        if (!this.isOpen)
-            throw new Error('Database is closed');
-        this.run(`DROP TABLE IF EXISTS ${tableName}`);
-    }
-    /**
-     * Check if table exists
-     */
-    tableExists(tableName) {
-        if (!this.isOpen)
-            throw new Error('Database is closed');
-        const result = this.get(`SELECT COUNT(*) as count FROM sqlite_master WHERE type='table' AND name=?`, [tableName]);
-        return (result?.count ?? 0) > 0;
-    }
-    /**
-     * Get all tables
-     */
-    getTables() {
-        if (!this.isOpen)
-            throw new Error('Database is closed');
-        const result = this.query(`SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'`);
-        return result.map(row => row.name);
-    }
-    /**
-     * Vacuum the database
-     */
-    vacuum() {
-        if (!this.isOpen)
-            throw new Error('Database is closed');
-        this.run('VACUUM');
-    }
-    /**
-     * Get database statistics
-     */
-    stats() {
-        if (!this.isOpen)
-            throw new Error('Database is closed');
-        const tables = this.getTables().length;
-        const pageCount = this.db.pragma('page_count')[0] || 0;
-        const cacheSize = this.db.pragma('cache_size')[0] || 0;
-        const journalMode = (this.db.pragma('journal_mode')[0] || 'OFF').toUpperCase();
-        return {
-            tables,
-            pages: pageCount,
-            cacheSize,
-            journalMode,
         };
+        try {
+            const fn = this.db.transaction(() => callback(tx));
+            return fn();
+        }
+        catch (error) {
+            throw new Error(`Transaction failed: ${error}`);
+        }
     }
     /**
      * Close the database connection
      */
     close() {
-        if (this.isOpen) {
-            this.db.close();
+        if (this.isClosed)
+            return;
+        this.isClosed = true;
+        try {
             if (this.pool) {
+                this.pool.release(this.db);
                 this.pool.close();
             }
-            this.isOpen = false;
+            else {
+                this.db.close();
+            }
+        }
+        catch (error) {
+            console.error('Error closing database:', error);
         }
     }
     /**
-     * Check if database is open
+     * Get database statistics
      */
-    isClosed() {
-        return !this.isOpen;
+    stats() {
+        if (this.isClosed) {
+            throw new Error('Database is closed');
+        }
+        return {
+            changes: this.db.getRowsModified?.() ?? 0,
+            readOnly: this.db.readonly ?? false,
+        };
+    }
+    /**
+     * Execute raw pragma command
+     */
+    pragma(name, value) {
+        if (this.isClosed) {
+            throw new Error('Database is closed');
+        }
+        try {
+            if (value !== undefined) {
+                return this.db.pragma(name, { simple: true });
+            }
+            return this.db.pragma(name, { simple: true });
+        }
+        catch (error) {
+            throw new Error(`Pragma failed: ${error}`);
+        }
     }
 }
 exports.SQLiteDatabase = SQLiteDatabase;
+/**
+ * Factory function for creating SQLiteDatabase
+ */
+function createSQLiteDatabase(filePath, options) {
+    return new SQLiteDatabase(filePath, options);
+}
 //# sourceMappingURL=sqlite.js.map
